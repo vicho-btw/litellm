@@ -1404,7 +1404,8 @@ class MCPRequestHandler:
             raise
         except litellm.BudgetExceededError as e:
             raise HTTPException(status_code=getattr(e, "status_code", 429), detail=str(e)) from None
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001  # RustDenial.Plain raises bare Exception; surface DB outages as 503, else fail closed 401
+            MCPRequestHandler._raise_503_if_db_unavailable(e)
             raise HTTPException(status_code=401, detail=f"Authentication Error, {e}") from None
         claims: Final[Mapping[object, object]] = MCPRequestHandler._JWT_CLAIMS_ADAPTER.validate_python(
             result["jwt_claims"]
