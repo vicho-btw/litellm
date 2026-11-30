@@ -2117,7 +2117,7 @@ if MCP_AVAILABLE:
                     headers={"www-authenticate": www_authenticate},
                 )
 
-            authorized_forward_for_server: Final = (
+            authorized_forward_for_server = (
                 user_api_key_auth is not None
                 and user_api_key_auth.mcp_forwards_caller_authorization
                 and server is not None
