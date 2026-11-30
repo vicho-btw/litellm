@@ -9,11 +9,11 @@
 
 use std::sync::Arc;
 
-use litellm_python_compat::truthy::json_truthy as truthy;
+use litellm_python_compat::{json::loaded_str, truthy::json_truthy as truthy};
 use serde_json::{Map, Value, json};
 
 use crate::{
-    host_index::{HostIndexes, python_str},
+    host_index::HostIndexes,
     registry::{Deployment, Registry},
 };
 
@@ -294,7 +294,7 @@ impl<'a> Lookup<'a> {
                 .into_iter()
                 .map(|position| self.view(position))
                 .filter(kept)
-                .map(|view| python_str(&view.info["id"]))
+                .map(|view| loaded_str(&view.info["id"]))
                 .collect());
         }
         let mut ids = Vec::new();
@@ -448,7 +448,7 @@ impl<'a> Lookup<'a> {
             .route(name, None)
             .unwrap_or_default()
             .iter()
-            .filter_map(|entry| entry.get("model_info")?.get("id").map(python_str))
+            .filter_map(|entry| entry.get("model_info")?.get("id").map(loaded_str))
             .filter_map(|id| self.deployments.iter().find(|d| d.id == id).cloned())
             .collect()
     }
@@ -474,7 +474,7 @@ impl<'a> Lookup<'a> {
                             .get("team_public_model_name")
                             .filter(|public| truthy(public))
                     {
-                        names.push(python_str(public));
+                        names.push(loaded_str(public));
                     }
                 }
                 None => names.push(view.name.to_owned()),
@@ -502,7 +502,7 @@ impl<'a> Lookup<'a> {
             }
             // `access_groups or []`, iterated: a list's items, a string's characters.
             let declared: Vec<String> = match view.info.get("access_groups") {
-                Some(Value::Array(items)) => items.iter().map(python_str).collect(),
+                Some(Value::Array(items)) => items.iter().map(loaded_str).collect(),
                 Some(Value::String(text)) => text.chars().map(String::from).collect(),
                 _ => continue,
             };
@@ -650,7 +650,7 @@ impl<'a> Lookup<'a> {
                 _ => self.row_view(row).expect("a readable row"),
             };
             if let Some(id) = view.info.get("id").filter(|id| !id.is_null()) {
-                let id = python_str(id);
+                let id = loaded_str(id);
                 if !ids.contains(&id) {
                     ids.push(id);
                 }

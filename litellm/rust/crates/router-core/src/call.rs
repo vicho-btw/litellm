@@ -6,6 +6,7 @@
 
 use std::{borrow::Cow, future::Future, pin::Pin, sync::Arc};
 
+use litellm_python_compat::json::loaded_str;
 use serde_json::{Map, Value};
 
 use tracing::warn;
@@ -20,7 +21,6 @@ use crate::{
         Attempt, Blocked, PickError, RetryCause, RouterEvent, RouterHost, RouterRequest, Served,
         UncountedRetries,
     },
-    host_index::python_str,
     lookup::Lookup,
     mock::MockFailure,
     model_info::provider_model_id,
@@ -757,7 +757,7 @@ impl<H: RouterHost> Call<'_, H> {
                     }
                     _ => unroutable = None,
                 }
-                let group = unroutable.as_ref().map_or(group, python_str);
+                let group = unroutable.as_ref().map_or(group, loaded_str);
                 hop += 1;
                 self.host.observe(&RouterEvent::RetryLogged {
                     scope: at.scope,

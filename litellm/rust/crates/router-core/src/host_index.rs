@@ -14,7 +14,10 @@
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
-use litellm_python_compat::{json::type_name, truthy::json_truthy};
+use litellm_python_compat::{
+    json::{loaded_str, type_name},
+    truthy::json_truthy,
+};
 
 /// One wildcard pattern router (`PatternMatchRouter`): regex to the deployments it routes to,
 /// most specific pattern first.
@@ -156,7 +159,7 @@ impl HostIndexes {
         if let (Some(team_id), Some(Value::String(public))) = (team_id, public)
             && public.contains('*')
         {
-            let team = python_str(team_id);
+            let team = loaded_str(team_id);
             let router = match self.team_patterns.iter_mut().find(|(t, _)| *t == team) {
                 Some((_, router)) => router,
                 None => {
@@ -168,7 +171,7 @@ impl HostIndexes {
         }
         let position = Value::from(position);
         if let Some(id) = id {
-            self.id_map.insert(python_str(id), position.clone());
+            self.id_map.insert(loaded_str(id), position.clone());
         }
         if let Some(name) = model_name.filter(|name| !name.is_empty()) {
             push_position(
@@ -189,7 +192,7 @@ impl HostIndexes {
             && json_truthy(team_id)
             && json_truthy(public)
         {
-            let (team, public) = (python_str(team_id), python_str(public));
+            let (team, public) = (loaded_str(team_id), loaded_str(public));
             if !self.team_public_model_names.contains(&public) {
                 self.team_public_model_names.push(public.clone());
             }
@@ -550,17 +553,6 @@ fn unique(values: Vec<Value>) -> Vec<Value> {
 fn push_position(held: &mut Value, position: &Value) {
     if let Value::Array(positions) = held {
         positions.push(position.clone());
-    }
-}
-
-/// Python's `str()` for an id or team id.
-pub(crate) fn python_str(value: &Value) -> String {
-    match value {
-        Value::String(text) => text.clone(),
-        Value::Bool(true) => "True".to_owned(),
-        Value::Bool(false) => "False".to_owned(),
-        Value::Null => "None".to_owned(),
-        other => other.to_string(),
     }
 }
 

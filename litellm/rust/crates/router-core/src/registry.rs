@@ -8,7 +8,7 @@ use std::{
 };
 
 use litellm_core_utils::get_llm_provider_logic::get_llm_provider;
-use litellm_python_compat::{json, repr::float_repr, truthy::json_truthy};
+use litellm_python_compat::{json, truthy::json_truthy};
 use litellm_router_types::{LitellmParams, RoutingGroupSpec, Spelled};
 use serde::Deserialize;
 use serde_json::{Map, Value};
@@ -1249,7 +1249,7 @@ pub fn deployment_id(model_group: &str, litellm_params: &Map<String, Value>) -> 
                 text.push_str(&json::dumps(&json::from_json(value.clone())).unwrap_or_default());
             }
             Value::Null | Value::Bool(_) | Value::Number(_) | Value::Array(_) => {
-                python_str(value, &mut text);
+                text.push_str(&json::loaded_str(value));
             }
         }
     }
@@ -1259,71 +1259,6 @@ pub fn deployment_id(model_group: &str, litellm_params: &Map<String, Value>) -> 
         let _ = write!(hex, "{byte:02x}");
     }
     hex
-}
-
-fn number(value: &serde_json::Number, out: &mut String) {
-    match value.as_f64() {
-        Some(float) if !value.is_i64() && !value.is_u64() => out.push_str(&float_repr(float)),
-        Some(_) | None => out.push_str(&value.to_string()),
-    }
-}
-
-/// Python's `str()` of a JSON value: `repr` for the items of a list or dict.
-fn python_str(value: &Value, out: &mut String) {
-    match value {
-        Value::Null => out.push_str("None"),
-        Value::Bool(flag) => out.push_str(if *flag { "True" } else { "False" }),
-        Value::Number(value) => number(value, out),
-        Value::String(text) => python_repr_str(text, out),
-        Value::Array(items) => {
-            out.push('[');
-            for (index, item) in items.iter().enumerate() {
-                if index > 0 {
-                    out.push_str(", ");
-                }
-                python_str(item, out);
-            }
-            out.push(']');
-        }
-        Value::Object(entries) => {
-            out.push('{');
-            for (index, (key, item)) in entries.iter().enumerate() {
-                if index > 0 {
-                    out.push_str(", ");
-                }
-                python_repr_str(key, out);
-                out.push_str(": ");
-                python_str(item, out);
-            }
-            out.push('}');
-        }
-    }
-}
-
-fn python_repr_str(text: &str, out: &mut String) {
-    let quote = if text.contains('\'') && !text.contains('"') {
-        '"'
-    } else {
-        '\''
-    };
-    out.push(quote);
-    for ch in text.chars() {
-        match ch {
-            '\\' => out.push_str("\\\\"),
-            '\n' => out.push_str("\\n"),
-            '\r' => out.push_str("\\r"),
-            '\t' => out.push_str("\\t"),
-            ch if ch == quote => {
-                out.push('\\');
-                out.push(ch);
-            }
-            ch if (ch as u32) < 0x20 || ch as u32 == 0x7f => {
-                let _ = write!(out, "\\x{:02x}", ch as u32);
-            }
-            ch => out.push(ch),
-        }
-    }
-    out.push(quote);
 }
 
 #[cfg(test)]
