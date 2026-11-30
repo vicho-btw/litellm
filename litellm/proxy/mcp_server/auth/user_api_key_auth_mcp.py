@@ -1487,15 +1487,22 @@ class MCPRequestHandler:
             )
 
         auth_settings: Final = auth_core.proxy_settings()
-        result: Final = await proxy_jwt.authorize(
-            auth_settings,
-            token,
-            route,
-            request.method,
-            headers=dict(request.headers),
-            provisioning=True,
-            audience=audience_override,
-        )
+        try:
+            result: Final = await proxy_jwt.authorize(
+                auth_settings,
+                token,
+                route,
+                request.method,
+                headers=dict(request.headers),
+                provisioning=True,
+                audience=audience_override,
+            )
+        except (HTTPException, ProxyException):
+            raise
+        except litellm.BudgetExceededError as e:
+            raise HTTPException(status_code=getattr(e, "status_code", 429), detail=str(e)) from None
+        except Exception as e:
+            raise HTTPException(status_code=401, detail=f"Authentication Error, {e}") from None
         claims: Final[Mapping[object, object]] = MCPRequestHandler._JWT_CLAIMS_ADAPTER.validate_python(
             result["jwt_claims"]
         )
