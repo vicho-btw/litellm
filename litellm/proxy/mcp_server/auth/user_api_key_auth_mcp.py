@@ -1426,9 +1426,6 @@ class MCPRequestHandler:
         ``accepted_audiences``, checked against LiteLLM common checks and per-server ``required_scopes``,
         and then marked for byte-for-byte upstream forwarding.
         """
-        from litellm.proxy.auth import (
-            core as auth_core,  # noqa: PLC0415  # lazy proxy import avoids circular dependency
-        )
         from litellm.proxy.auth import jwt as proxy_jwt  # noqa: PLC0415  # lazy proxy import avoids circular dependency
         from litellm.proxy.auth import (
             user_api_key_auth as user_api_key_auth_module,  # noqa: PLC0415  # lazy proxy import avoids circular dependency
