@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from typing import Final
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -642,3 +643,75 @@ class TestRestEndpointsForwardAuthorizedToken:
             )
             is False
         )
+
+    @pytest.mark.asyncio
+    async def test_jwt_plain_denial_exception_returns_401(self) -> None:
+        server: Final = _make_server(forward_authorized_token=True, accepted_audiences=["api://att-hr-mcp"])
+        request: Final = _make_request(headers={"Authorization": "Bearer fake.jwt.token"})
+        with (
+            patch(
+                "litellm.proxy.mcp_server.auth.user_api_key_auth_mcp._bearer_is_litellm_credential",
+                AsyncMock(return_value=False),
+            ),
+            patch("litellm.proxy.auth.jwt.is_jwt", return_value=True),
+            patch(
+                "litellm.proxy.mcp_server.auth.user_api_key_auth_mcp.read_request_body",
+                new=AsyncMock(return_value={}),
+            ),
+            patch("litellm.proxy.auth.user_api_key_auth.pre_db_read_auth_checks", new=AsyncMock()),
+            patch(
+                "litellm.proxy.auth.jwt.authorize",
+                new=AsyncMock(side_effect=Exception("Validation fails: Audience doesn't match")),
+            ),
+            pytest.raises(HTTPException) as exc_info,
+        ):
+            await MCPRequestHandler.admit_forward_authorized_token_bearer(
+                authorization_value="Bearer fake.jwt.token",
+                litellm_api_key="",
+                targets=(server,),
+                request=request,
+                route="/mcp/hr",
+            )
+        assert exc_info.value.status_code == 401
+        assert "Audience doesn't match" in str(exc_info.value.detail)
+
+    @pytest.mark.asyncio
+    async def test_preemptive_401_skipped_only_when_authorized_for_server(self) -> None:
+        from litellm.proxy.mcp_server import server as mcp_server_module
+
+        server: Final = _make_server(forward_authorized_token=True, accepted_audiences=["api://att-billing-mcp"])
+        scope: Final = {
+            "type": "http",
+            "method": "POST",
+            "path": "/mcp/billing",
+            "headers": [(b"authorization", b"Bearer fake.jwt.token"), (b"host", b"proxy.local")],
+        }
+        admitted: Final = UserAPIKeyAuth().model_copy(
+            update={
+                "mcp_forwards_caller_authorization": True,
+                "mcp_authorized_forward_server_ids": (server.server_id,),
+            }
+        )
+        not_admitted: Final = UserAPIKeyAuth()
+        with patch(
+            "litellm.proxy.mcp_server.operations.global_mcp_server_manager.get_mcp_server_by_name",
+            return_value=server,
+        ):
+            await mcp_server_module._raise_preemptive_401_for_unauthenticated_servers(
+                scope=scope,
+                mcp_servers=["billing"],
+                oauth2_headers={"authorization": "Bearer fake.jwt.token"},
+                mcp_server_auth_headers=None,
+                user_api_key_auth=admitted,
+                client_ip="127.0.0.1",
+            )
+            with pytest.raises(HTTPException) as exc_info:
+                await mcp_server_module._raise_preemptive_401_for_unauthenticated_servers(
+                    scope=scope,
+                    mcp_servers=["billing"],
+                    oauth2_headers={"authorization": "Bearer fake.jwt.token"},
+                    mcp_server_auth_headers=None,
+                    user_api_key_auth=not_admitted,
+                    client_ip="127.0.0.1",
+                )
+        assert exc_info.value.status_code == 401
