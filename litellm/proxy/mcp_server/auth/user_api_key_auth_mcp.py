@@ -1378,6 +1378,38 @@ class MCPRequestHandler:
         return None
 
     @staticmethod
+    async def _authorize_forward_token_jwt(
+        *,
+        token: str,
+        route: str,
+        request: Request,
+        audience_override: list[str] | None,
+    ) -> Mapping[str, object]:
+        from litellm.proxy.auth import (
+            core as auth_core,  # noqa: PLC0415  # lazy proxy import avoids circular dependency
+        )
+        from litellm.proxy.auth import jwt as proxy_jwt  # noqa: PLC0415  # lazy proxy import avoids circular dependency
+
+        auth_settings: Final = auth_core.proxy_settings()
+        try:
+            return await proxy_jwt.authorize(
+                auth_settings,
+                token,
+                route,
+                request.method,
+                headers=dict(request.headers),
+                provisioning=True,
+                audience=audience_override,
+            )
+        except (HTTPException, ProxyException):
+            raise
+        except litellm.BudgetExceededError as e:
+            raise HTTPException(status_code=getattr(e, "status_code", 429), detail=str(e)) from None
+        except Exception as e:  # noqa: BLE001  # RustDenial.Plain raises bare Exception; surface DB outages as 503, else fail closed 401
+            MCPRequestHandler._raise_503_if_db_unavailable(e)
+            raise HTTPException(status_code=401, detail=f"Authentication Error, {e}") from None
+
+    @staticmethod
     async def admit_forward_authorized_token_bearer(
         authorization_value: str,
         litellm_api_key: str,
@@ -1486,24 +1518,12 @@ class MCPRequestHandler:
                 }
             )
 
-        auth_settings: Final = auth_core.proxy_settings()
-        try:
-            result: Final = await proxy_jwt.authorize(
-                auth_settings,
-                token,
-                route,
-                request.method,
-                headers=dict(request.headers),
-                provisioning=True,
-                audience=audience_override,
-            )
-        except (HTTPException, ProxyException):
-            raise
-        except litellm.BudgetExceededError as e:
-            raise HTTPException(status_code=getattr(e, "status_code", 429), detail=str(e)) from None
-        except Exception as e:  # noqa: BLE001  # RustDenial.Plain raises bare Exception; surface DB outages as 503, else fail closed 401
-            MCPRequestHandler._raise_503_if_db_unavailable(e)
-            raise HTTPException(status_code=401, detail=f"Authentication Error, {e}") from None
+        result: Final = await MCPRequestHandler._authorize_forward_token_jwt(
+            token=token,
+            route=route,
+            request=request,
+            audience_override=audience_override,
+        )
         claims: Final[Mapping[object, object]] = MCPRequestHandler._JWT_CLAIMS_ADAPTER.validate_python(
             result["jwt_claims"]
         )
